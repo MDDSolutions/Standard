@@ -125,7 +125,8 @@ namespace MDDNetComm
             cm.SourceMachine = Environment.MachineName;
             //cm.Offset = TimeOffset.Average;
         }
-        private int tinymessages = 0;
+        // long: an int wrapped negative after ~2.1 billion spins, and "tinymessages < 10" then logged every one.
+        private long tinymessages = 0;
         public async void ReadCallback(IAsyncResult ar)
         {
             var netstream = (NetworkStream)ar.AsyncState;
@@ -134,6 +135,17 @@ namespace MDDNetComm
             try
             {
                 var bytesreceived = netstream.EndRead(ar);
+                if (bytesreceived == 0)
+                {
+                    // 2026-11-26: zero bytes is end-of-stream - the peer closed the connection. This used to be
+                    // counted as a "tiny message" and followed by another BeginRead, which completes at once with
+                    // zero bytes again: an endless loop on I/O threads. After a Modern Standby resume VideoPlayer
+                    // spun here ~2 billion times, filled thousands of 25 MB NetComm logs, and starved its own
+                    // SqlClient connections (pre-login handshake timeouts) until the process was killed.
+                    sendresponse = false;
+                    Disconnect();
+                    return;
+                }
                 if (bytesreceived > 8)
                 {
                     var msg = Util.ReadMessageBytesUntilMessageComplete(ReceivePacketBuffer, bytesreceived, netstream);
@@ -150,7 +162,12 @@ namespace MDDNetComm
             catch (IOException)
             {
                 sendresponse = false;
-                Parent.ClientTrackerClientDisconnected(this);
+                Disconnect();
+            }
+            catch (ObjectDisposedException)
+            {
+                sendresponse = false;
+                Disconnect();
             }
             catch (Exception ex)
             {
@@ -177,21 +194,31 @@ namespace MDDNetComm
                     }
                     catch (ObjectDisposedException)
                     {
-                        if (!Parent.IsStopped)
-                            Parent.ClientTrackerClientDisconnected(this);
+                        Disconnect();
                     }
                     catch (IOException)
                     {
-                        if (!Parent.IsStopped)
-                            Parent.ClientTrackerClientDisconnected(this);
+                        Disconnect();
                     }
                     catch (SocketException)
                     {
-                        if (!Parent.IsStopped)
-                            Parent.ClientTrackerClientDisconnected(this);
+                        Disconnect();
                     }
                 }
             }
+        }
+        private int disconnected;
+        /// <summary>
+        /// Marks the tracker disconnected, closes its socket and notifies the server once. Reading stops
+        /// because ReadCallback only re-arms while <see cref="SourceTracker.Connected"/> is true.
+        /// </summary>
+        private void Disconnect()
+        {
+            Connected = false;
+            if (Interlocked.Exchange(ref disconnected, 1) != 0) return;
+            try { Client?.Close(); } catch { }
+            if (!Parent.IsStopped)
+                Parent.ClientTrackerClientDisconnected(this);
         }
     }
     public class ServerTracker : SourceTracker

@@ -38,14 +38,29 @@ namespace MDDNetComm
         public ClientTracker ClientTrackerGetOrAdd(Guid key, ClientTracker value)
         {
             value.Connected = true;
-            bool added = false;
-            var retval = trackers.GetOrAdd(key, (k) => { added = true; return value; });
-            if (added)
+            // 2026-11-26: the newest connection from a client owns its entry. GetOrAdd used to keep the first
+            // tracker forever, so once that socket closed (now detected - it used to spin, see
+            // ClientTracker.ReadCallback) a client that had reconnected would be reported as gone.
+            while (true)
             {
-                Util.Log($"Connected to client {retval}");
-                ConnectionsChanged?.Invoke(retval, ChangeType.Add);
+                if (trackers.TryAdd(key, value))
+                {
+                    Util.Log($"Connected to client {value}");
+                    ConnectionsChanged?.Invoke(value, ChangeType.Add);
+                    return value;
+                }
+                if (!trackers.TryGetValue(key, out ClientTracker existing)) continue;
+                if (ReferenceEquals(existing, value)) return value;
+                if (trackers.TryUpdate(key, value, existing))
+                {
+                    if (!existing.Connected)
+                    {
+                        Util.Log($"Reconnected to client {value}");
+                        ConnectionsChanged?.Invoke(value, ChangeType.Add);
+                    }
+                    return value;
+                }
             }
-            return retval;
         }
         public ClientTracker ServerTrackerGetOrAdd(Guid key, IPEndPoint ep, string SourceMachine)
         {
@@ -81,7 +96,10 @@ namespace MDDNetComm
         public event EventHandler<ClientTracker> ClientDisconnected;
         internal void ClientTrackerClientDisconnected(ClientTracker st)
         {
-            ClientTrackerRemove(st.ApplicationID);
+            // Only the tracker that owns the entry reports the client gone; a superseded connection closing
+            // late must not mark the client's newer connection disconnected.
+            if (trackers.TryGetValue(st.ApplicationID, out ClientTracker current) && ReferenceEquals(current, st))
+                ClientTrackerRemove(st.ApplicationID);
             Util.Log($"ClientDisconnected: {st}");
             ClientDisconnected?.Invoke(this, st);
         }
