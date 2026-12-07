@@ -6,10 +6,10 @@ This file provides guidance to AI agents when working with code in this reposito
 
 Read [PortableAgentRules.md](PortableAgentRules.md) on every machine.
 
-On MDD-OWUI01, for repositories under `C:\Dev`, read
+On MDD-OWUI01 or MDD-OWUI02, for repositories under `C:\Dev`, read
 [C:\Dev\StandardAgentRules.md](C:/Dev/StandardAgentRules.md) before doing the task.
-This is the only installation authorized to use that file's Git mutation workflow;
-a matching path on another machine does not grant that authorization.
+Only the SQL-designated active OWUI host may use that Git mutation workflow.
+The standby and other installations remain read-only; follow the host checks there.
 
 If the local file cannot be read, pause the original task and diagnose and repair access
 within existing permissions. Take only the actions necessary to restore access; do not

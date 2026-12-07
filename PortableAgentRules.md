@@ -2,16 +2,32 @@
 
 Repository safety rules that travel with clones. Read these on every machine.
 
-## Absolute Git Mutation Prohibition
+## Git Authority on OWUI Hosts
 
-Outside the MDD-OWUI01 installation under `C:\Dev`, agents must never mutate Git
-state, locally or remotely, except for the fetch described below. Read-only inspection
-such as status, diff, log and show is permitted. Do not stage, commit, push, pull,
-merge, rebase, reset, checkout, switch, stash, clean, create or delete branches or
-tags, change Git configuration, or edit `.git` directly. Do not use another tool to
-perform the same mutations. Prepare source changes for the user to review and commit
-manually. Do not ask for an exception. Tool allow lists do not override this
-prohibition.
+On MDD-OWUI01 or MDD-OWUI02 under C:\Dev, read the local
+C:\Dev\StandardAgentRules.md before work. Only the host currently designated
+active by the enforced OWUI SQL lease may use its agent-managed Git workflow.
+Confirm actual hostname and authoritative lease host/generation through authorized
+read-only SQL or explicit current owner-provided output; record the evidence.
+Health alone is insufficient. Stop mutations if ownership is uncertain or cutover
+starts. Preserve checkout claims, isolated worktrees and pushed history as required.
+
+The standby remains read-only for Git: no fetch,
+pull, stage, commit, push, checkout, configuration changes or other Git mutations,
+including through another tool, UNC paths or remote execution. Owner-run standby
+mirroring is separate from agent Git operations. Never infer authority from a
+matching path, available credentials or a copied rules file. Do not run concurrent
+development sessions across hosts. Claims/worktrees are host-local and excluded
+from sync; preserve unfinished work and hand off explicitly before a host switch.
+
+If the local rules cannot be read, diagnose access through a working shell and
+resume only after a successful read. Do not invent fallback authority. The owner's
+approval of this two-host policy changes only the host restriction; all SQL,
+secret-handling, history-preservation and machine-change safeguards still apply.
+### Other installations
+
+Outside the two OWUI hosts, Git mutations remain prohibited except for the existing
+plain-fetch allowance below. It grants no authority to integrate, commit or push.
 
 ### Fetch Is Permitted And Expected
 
@@ -28,10 +44,6 @@ that are not yet local, tell the user what is incoming and whether it touches fi
 about to change, and let the user decide how to proceed. Fetch only the repositories
 in the current task's scope.
 
-The local Git workflow and instructions to commit and push apply only after reading
-`C:\Dev\StandardAgentRules.md` on MDD-OWUI01 while working under `C:\Dev`.
-An unreadable rules file on that installation requires recovery, not fallback to
-this portable workflow.
 
 ## Read-Only SQL Server Access
 
