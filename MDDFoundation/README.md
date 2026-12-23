@@ -3,3 +3,18 @@
 Shared foundation utilities used by MDD projects.
 
 This package is currently intended for internal or small-audience use and should be treated as alpha-quality API surface.
+
+## Version
+
+The manually maintained source version is `<Version>` in `MDDFoundation.csproj`. Bump it with every
+change to this project. The loaded version (with its build time) is written on every line of the
+file-copy log below.
+
+## File-copy log
+
+`CopyToAsyncSequentialReadChunked` and `CopyToAsyncWindowsNative` append one line per completed,
+failed or cancelled transfer to `FileCopy_log.txt` in the application's log directory: time, outcome,
+file, size, rate, elapsed, source, destinations, engine version and parameters, per-stage timings
+(read/hash/write), error, and the application and MDDFoundation versions. The file rotates at 5 MB and
+one rotated file is kept. Other copy routines can record results with `FileCopyLog.Write`; set
+`FileCopyLog.Enabled = false` to turn it off for a process.

@@ -76,7 +76,11 @@ namespace MDDFoundation
         // Public API
         // --------------------------------------------------------------------
 
-        public const string CopyToAsyncSequentialReadChunkedVersion = "CopyToAsyncSequentialReadChunked v0.10-profiles";
+        public const string CopyToAsyncSequentialReadChunkedVersion = "CopyToAsyncSequentialReadChunked v0.11-copylog";
+        public const string CopyToAsyncWindowsNativeVersion = "CopyToAsyncWindowsNative v0.2-copylog";
+        // Engine names recorded in FileCopyLog; the full version and parameters are in DiagnosticInfo.
+        public const string SequentialReadChunkedEngineName = "SequentialReadChunked";
+        public const string WindowsNativeEngineName = "WindowsNative";
         private const int FileRelayStreamBufferSize = 4096;
         private const long MaxChunkedCopyEstimatedMemoryBytes64Bit = 800L * 1024 * 1024;
         private const long MaxChunkedCopyEstimatedMemoryBytes32Bit = 384L * 1024 * 1024;
@@ -937,6 +941,7 @@ namespace MDDFoundation
                 var poolMiB = poolBuffers.Sum(b => (long)b.Length) / 1024 / 1024;
                 copyprogress.DiagnosticSummary = $"{diagnostics}; endHeap={endHeapMiB}MiB; pool={poolBuffers.Length}buf/{poolMiB}MiB";
                 copyprogress.IsCompleted = true;
+                FileCopyLog.Write(copyprogress, SequentialReadChunkedEngineName);
                 copyprogress.Callback?.Invoke(copyprogress);
                 return copyprogress;
             }
@@ -944,12 +949,16 @@ namespace MDDFoundation
             {
                 copyprogress.Cancelled = true;
                 copyprogress.IsCompleted = false;
+                copyprogress.DiagnosticSummary ??= diagnostics.ToString();
+                FileCopyLog.Write(copyprogress, SequentialReadChunkedEngineName);
                 copyprogress.Callback?.Invoke(copyprogress);
                 throw;
             }
             catch (Exception ex)
             {
                 copyprogress.SetError(ex);
+                copyprogress.DiagnosticSummary ??= diagnostics.ToString();
+                FileCopyLog.Write(copyprogress, SequentialReadChunkedEngineName);
                 copyprogress.Callback?.Invoke(copyprogress);
                 throw;
             }
@@ -992,6 +1001,7 @@ namespace MDDFoundation
 
             copyprogress.FileSizeBytes = copyprogress.SourceFile.Length;
             if (copyprogress.ProgressReportInterval == default) copyprogress.ProgressReportInterval = TimeSpan.FromSeconds(1);
+            copyprogress.DiagnosticInfo = $"{CopyToAsyncWindowsNativeVersion}; runtime={RuntimeInformation.FrameworkDescription.Replace(";", ",")}; arch={RuntimeInformation.ProcessArchitecture}; api=CopyFileEx; flags=COPY_FILE_NO_BUFFERING; destinations={copyprogress.Destinations.Length}";
 
             if (copyprogress.Destinations.Any(d => d == null)) throw new ArgumentException("copyprogress.Destinations contains a null entry.", nameof(copyprogress.Destinations));
             var dup = copyprogress.Destinations.GroupBy(d => d.FullName, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
@@ -1101,6 +1111,7 @@ namespace MDDFoundation
                 completed = true;
                 copyprogress.BytesCopied = copyprogress.FileSizeBytes;
                 copyprogress.IsCompleted = true;
+                FileCopyLog.Write(copyprogress, WindowsNativeEngineName);
                 copyprogress.Callback?.Invoke(copyprogress);
                 return copyprogress;
             }
@@ -1108,12 +1119,14 @@ namespace MDDFoundation
             {
                 copyprogress.Cancelled = true;
                 copyprogress.IsCompleted = false;
+                FileCopyLog.Write(copyprogress, WindowsNativeEngineName);
                 copyprogress.Callback?.Invoke(copyprogress);
                 throw;
             }
             catch (Exception ex)
             {
                 copyprogress.SetError(ex);
+                FileCopyLog.Write(copyprogress, WindowsNativeEngineName);
                 copyprogress.Callback?.Invoke(copyprogress);
                 throw;
             }
