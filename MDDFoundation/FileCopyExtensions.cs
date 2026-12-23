@@ -941,7 +941,7 @@ namespace MDDFoundation
                 var poolMiB = poolBuffers.Sum(b => (long)b.Length) / 1024 / 1024;
                 copyprogress.DiagnosticSummary = $"{diagnostics}; endHeap={endHeapMiB}MiB; pool={poolBuffers.Length}buf/{poolMiB}MiB";
                 copyprogress.IsCompleted = true;
-                FileCopyLog.Write(copyprogress, SequentialReadChunkedEngineName);
+                FileCopyLog.WriteIfRequested(copyprogress, SequentialReadChunkedEngineName);
                 copyprogress.Callback?.Invoke(copyprogress);
                 return copyprogress;
             }
@@ -950,7 +950,7 @@ namespace MDDFoundation
                 copyprogress.Cancelled = true;
                 copyprogress.IsCompleted = false;
                 copyprogress.DiagnosticSummary ??= diagnostics.ToString();
-                FileCopyLog.Write(copyprogress, SequentialReadChunkedEngineName);
+                FileCopyLog.WriteIfRequested(copyprogress, SequentialReadChunkedEngineName);
                 copyprogress.Callback?.Invoke(copyprogress);
                 throw;
             }
@@ -958,7 +958,7 @@ namespace MDDFoundation
             {
                 copyprogress.SetError(ex);
                 copyprogress.DiagnosticSummary ??= diagnostics.ToString();
-                FileCopyLog.Write(copyprogress, SequentialReadChunkedEngineName);
+                FileCopyLog.WriteIfRequested(copyprogress, SequentialReadChunkedEngineName);
                 copyprogress.Callback?.Invoke(copyprogress);
                 throw;
             }
@@ -1111,7 +1111,7 @@ namespace MDDFoundation
                 completed = true;
                 copyprogress.BytesCopied = copyprogress.FileSizeBytes;
                 copyprogress.IsCompleted = true;
-                FileCopyLog.Write(copyprogress, WindowsNativeEngineName);
+                FileCopyLog.WriteIfRequested(copyprogress, WindowsNativeEngineName);
                 copyprogress.Callback?.Invoke(copyprogress);
                 return copyprogress;
             }
@@ -1119,14 +1119,14 @@ namespace MDDFoundation
             {
                 copyprogress.Cancelled = true;
                 copyprogress.IsCompleted = false;
-                FileCopyLog.Write(copyprogress, WindowsNativeEngineName);
+                FileCopyLog.WriteIfRequested(copyprogress, WindowsNativeEngineName);
                 copyprogress.Callback?.Invoke(copyprogress);
                 throw;
             }
             catch (Exception ex)
             {
                 copyprogress.SetError(ex);
-                FileCopyLog.Write(copyprogress, WindowsNativeEngineName);
+                FileCopyLog.WriteIfRequested(copyprogress, WindowsNativeEngineName);
                 copyprogress.Callback?.Invoke(copyprogress);
                 throw;
             }
@@ -1841,6 +1841,15 @@ namespace MDDFoundation
         public string OperationComplete { get; set; } = "Copy";
         public string? DiagnosticInfo { get; set; }
         public string? DiagnosticSummary { get; set; }
+
+        /// <summary>
+        /// Record this transfer in <see cref="FileCopyLog"/>. Off by default; a process can also
+        /// log every copy by setting <see cref="FileCopyLog.Enabled"/>.
+        /// </summary>
+        public bool LogCopy { get; set; } = false;
+
+        /// <summary>Free text appended to this transfer's <see cref="FileCopyLog"/> line.</summary>
+        public string? LogNote { get; set; }
         public byte[]? Hash { get; set; }
 
 

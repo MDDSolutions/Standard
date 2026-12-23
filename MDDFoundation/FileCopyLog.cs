@@ -7,17 +7,18 @@ using System.Text;
 namespace MDDFoundation
 {
     /// <summary>
-    /// One line per file transfer, written to <c>FileCopy_log.txt</c> in the application's log
-    /// directory (see <see cref="FoundationAppPaths.ResolveLogFile"/>). The file rotates at
+    /// Optional one-line-per-transfer log, written to <c>FileCopy_log.txt</c> in the application's
+    /// log directory (see <see cref="FoundationAppPaths.ResolveLogFile"/>). The file rotates at
     /// <see cref="MaxFileSizeBytes"/> and one rotated file is kept, so the log never exceeds
     /// roughly twice that size. A typical line is 700-900 bytes, so each 5 MB file holds several
     /// thousand transfers.
     ///
-    /// <see cref="FileCopyExtensions.CopyToAsyncSequentialReadChunked"/> and
-    /// <see cref="FileCopyExtensions.CopyToAsyncWindowsNative"/> record every completed, failed or
-    /// cancelled transfer automatically. Other copy routines can call <see cref="Write"/> so their
-    /// results land in the same log. Writes are queued to the shared <see cref="FoundationLogger"/>
-    /// worker and never throw into the copy.
+    /// Nothing is logged by default. <see cref="FileCopyExtensions.CopyToAsyncSequentialReadChunked"/>
+    /// and <see cref="FileCopyExtensions.CopyToAsyncWindowsNative"/> record a completed, failed or
+    /// cancelled transfer when its <see cref="FileCopyProgress.LogCopy"/> is set, or for every copy
+    /// in the process when <see cref="Enabled"/> is set. Calling <see cref="Write"/> directly always
+    /// records, so other copy routines can put their results in the same log. Writes are queued to
+    /// the shared <see cref="FoundationLogger"/> worker and never throw into the copy.
     /// </summary>
     public static class FileCopyLog
     {
@@ -31,8 +32,11 @@ namespace MDDFoundation
 
         private static readonly Lazy<string> AppIdentity = new Lazy<string>(BuildAppIdentity);
 
-        /// <summary>Turns logging off for this process. On by default.</summary>
-        public static bool Enabled { get; set; } = true;
+        /// <summary>
+        /// Log every copy made by the copy engines in this process, whether or not it set
+        /// <see cref="FileCopyProgress.LogCopy"/>. Off by default.
+        /// </summary>
+        public static bool Enabled { get; set; } = false;
 
         /// <summary>File name (resolved into the log directory) or a rooted path.</summary>
         public static string FileName
@@ -47,12 +51,24 @@ namespace MDDFoundation
         public static string LibraryVersion { get; } = GetInformationalVersion(typeof(FileCopyLog).Assembly);
 
         /// <summary>
-        /// Records one transfer. <paramref name="engine"/> names the copy routine; anything in
-        /// <paramref name="note"/> (for example a benchmark run number) is appended verbatim.
+        /// Called by the copy engines: records the transfer only if it opted in with
+        /// <see cref="FileCopyProgress.LogCopy"/> or the process set <see cref="Enabled"/>.
+        /// </summary>
+        public static void WriteIfRequested(FileCopyProgress progress, string engine)
+        {
+            if (progress == null || !(progress.LogCopy || Enabled)) return;
+            Write(progress, engine);
+        }
+
+        /// <summary>
+        /// Records one transfer unconditionally. <paramref name="engine"/> names the copy routine;
+        /// <paramref name="note"/> (or, when omitted, <see cref="FileCopyProgress.LogNote"/>) is
+        /// appended verbatim.
         /// </summary>
         public static void Write(FileCopyProgress progress, string engine, string? note = null)
         {
-            if (!Enabled || progress == null) return;
+            if (progress == null) return;
+            note ??= progress.LogNote;
 
             try
             {
