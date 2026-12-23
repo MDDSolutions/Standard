@@ -3,6 +3,7 @@
 	<PropertyGroup>
 		<TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
 		<LangVersion>latestMajor</LangVersion>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<Nullable>annotations</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<NoWarn>$(NoWarn);SYSLIB0014</NoWarn>
@@ -11,7 +12,7 @@
 		     project. AutoBuildVersion.targets appends the build time to the informational version,
 		     which FileCopy_log.txt records as MDDFoundation=<version>+<build time>. AssemblyVersion
 		     stays pinned so existing binary references keep binding. -->
-		<Version>1.0.1</Version>
+		<Version>1.0.2</Version>
 		<AssemblyVersion>0.1.0.0</AssemblyVersion>
 		<Authors>Michael DeFehr</Authors>
 		<Description>Shared foundation utilities for MDD projects.</Description>

@@ -76,7 +76,7 @@ namespace MDDFoundation
         // Public API
         // --------------------------------------------------------------------
 
-        public const string CopyToAsyncSequentialReadChunkedVersion = "CopyToAsyncSequentialReadChunked v0.11-copylog";
+        public const string CopyToAsyncSequentialReadChunkedVersion = "CopyToAsyncSequentialReadChunked v0.12-throttle";
         public const string CopyToAsyncWindowsNativeVersion = "CopyToAsyncWindowsNative v0.2-copylog";
         // Engine names recorded in FileCopyLog; the full version and parameters are in DiagnosticInfo.
         public const string SequentialReadChunkedEngineName = "SequentialReadChunked";
@@ -512,6 +512,48 @@ namespace MDDFoundation
                             source.Seek(ChunkOffset(firstChunkIndex, copyprogress.ChunkSizeBytes), SeekOrigin.Begin);
                         }
 
+                        // Live read-rate cap (FileCopyProgress.MaxBytesPerSecond). The reader waits
+                        // before each source read until the bytes already read are "earned" at the
+                        // current limit; hashing and writing slow down with it through the bounded
+                        // queues. Waits are sliced so a raised limit or cancellation applies within
+                        // a quarter second, and unused allowance is capped at one second so a slow
+                        // patch is not followed by an unlimited burst.
+                        long paceLimit = 0;
+                        long paceBytes = 0;
+                        var paceClock = Stopwatch.StartNew();
+                        void PaceBeforeRead(int upcoming)
+                        {
+                            while (true)
+                            {
+                                var limit = copyprogress.MaxBytesPerSecond;
+                                if (limit != paceLimit)
+                                {
+                                    paceLimit = limit;
+                                    paceBytes = 0;
+                                    paceClock.Restart();
+                                }
+                                if (limit <= 0) return;
+
+                                var aheadSeconds = (double)paceBytes / limit - paceClock.Elapsed.TotalSeconds;
+                                if (aheadSeconds < -1.0)
+                                {
+                                    paceBytes = 0;
+                                    paceClock.Restart();
+                                    break;
+                                }
+                                if (aheadSeconds <= 0) break;
+
+                                var waitMs = (int)Math.Ceiling(Math.Min(aheadSeconds * 1000.0, 250.0));
+                                var waitStart = Stopwatch.GetTimestamp();
+                                var cancelled = copyCts.Token.WaitHandle.WaitOne(waitMs);
+                                var waited = Stopwatch.GetTimestamp() - waitStart;
+                                diagnostics.AddThrottle(waited);
+                                copyprogress.AddThrottledTicks(waited);
+                                if (cancelled) copyCts.Token.ThrowIfCancellationRequested();
+                            }
+                            paceBytes += upcoming;
+                        }
+
                         for (int chunkIndex = firstChunkIndex; chunkIndex < totalChunks; chunkIndex++)
                         {
                             copyCts.Token.ThrowIfCancellationRequested();
@@ -526,6 +568,7 @@ namespace MDDFoundation
                             while (totalRead < length)
                             {
                                 var readSize = (int)Math.Min(copyprogress.BufferSize, length - totalRead);
+                                PaceBeforeRead(readSize);
                                 var readTicks = Stopwatch.GetTimestamp();
                                 Volatile.Write(
                                     ref sourceReadStartedTimestamp,
@@ -1604,6 +1647,7 @@ namespace MDDFoundation
             private long readTicks;
             private long hashTicks;
             private long flushTicks;
+            private long throttleTicks;
             private long peakHeapBytes;
             private readonly long[] writeTicksByTarget;
 
@@ -1615,6 +1659,7 @@ namespace MDDFoundation
             public void AddRead(long ticks) => Interlocked.Add(ref readTicks, ticks);
             public void AddHash(long ticks) => Interlocked.Add(ref hashTicks, ticks);
             public void AddFlush(long ticks) => Interlocked.Add(ref flushTicks, ticks);
+            public void AddThrottle(long ticks) => Interlocked.Add(ref throttleTicks, ticks);
             public void AddWrite(int targetIndex, long ticks) => Interlocked.Add(ref writeTicksByTarget[targetIndex], ticks);
 
             public void SamplePeakHeap()
@@ -1635,7 +1680,7 @@ namespace MDDFoundation
                 static double Seconds(long ticks) => ticks / (double)Stopwatch.Frequency;
                 var writes = string.Join(", ", writeTicksByTarget.Select((ticks, index) => $"w{index + 1}={Seconds(Volatile.Read(ref writeTicksByTarget[index])):N1}s"));
                 var peakMiB = Volatile.Read(ref peakHeapBytes) / 1024 / 1024;
-                return $"read={Seconds(Volatile.Read(ref readTicks)):N1}s; hash={Seconds(Volatile.Read(ref hashTicks)):N1}s; {writes}; flush={Seconds(Volatile.Read(ref flushTicks)):N1}s; peakHeap={peakMiB}MiB";
+                return $"read={Seconds(Volatile.Read(ref readTicks)):N1}s; hash={Seconds(Volatile.Read(ref hashTicks)):N1}s; {writes}; flush={Seconds(Volatile.Read(ref flushTicks)):N1}s; throttle={Seconds(Volatile.Read(ref throttleTicks)):N1}s; peakHeap={peakMiB}MiB";
             }
         }
 
@@ -1847,6 +1892,26 @@ namespace MDDFoundation
         /// log every copy by setting <see cref="FileCopyLog.Enabled"/>.
         /// </summary>
         public bool LogCopy { get; set; } = false;
+
+        private long maxBytesPerSecond;
+        private long throttledTicks;
+
+        /// <summary>
+        /// Read-rate cap for <see cref="FileCopyExtensions.CopyToAsyncSequentialReadChunked"/>, in
+        /// bytes per second; 0 (the default) means unlimited. It may be changed while the copy runs
+        /// and takes effect within a quarter second. Other copy engines ignore it.
+        /// </summary>
+        public long MaxBytesPerSecond
+        {
+            get => Interlocked.Read(ref maxBytesPerSecond);
+            set => Interlocked.Exchange(ref maxBytesPerSecond, value < 0 ? 0 : value);
+        }
+
+        /// <summary>Total time the copy has spent waiting on <see cref="MaxBytesPerSecond"/>.</summary>
+        public TimeSpan ThrottledTime =>
+            TimeSpan.FromSeconds(Interlocked.Read(ref throttledTicks) / (double)System.Diagnostics.Stopwatch.Frequency);
+
+        internal void AddThrottledTicks(long stopwatchTicks) => Interlocked.Add(ref throttledTicks, stopwatchTicks);
 
         /// <summary>Free text appended to this transfer's <see cref="FileCopyLog"/> line.</summary>
         public string? LogNote { get; set; }

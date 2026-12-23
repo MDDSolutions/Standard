@@ -20,3 +20,16 @@ file, size, rate, elapsed, source, destinations, engine version and parameters, 
 (read/hash/write), error, note, and the application and MDDFoundation versions. The file rotates at
 5 MB and one rotated file is kept. Calling `FileCopyLog.Write` directly always records, so other copy
 routines can log into the same file.
+
+## Copy rate limit
+
+`FileCopyProgress.MaxBytesPerSecond` caps the source read rate of `CopyToAsyncSequentialReadChunked`
+(0 = unlimited). It can be changed while the copy runs and takes effect within a quarter second.
+`ThrottledTime` and the log's `throttle=` stage report how long the copy waited on the limit.
+
+## Resumable SHA-1
+
+`Sha1Stateful` (used by `SlowStatefulHashForWanResume`) exports its state so a resumed copy can keep
+hashing without rereading the prefix. Its compression function is unrolled and runs about 1.8-1.9x
+faster than the original (roughly 580 MB/s 32-bit and 700 MB/s 64-bit on MDD-OWUI01, against about
+950 MB/s for the platform SHA-1). The exported state format is unchanged.
